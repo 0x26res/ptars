@@ -6,8 +6,8 @@ import pytest
 from google.protobuf.duration_pb2 import Duration
 from google.protobuf.timestamp_pb2 import Timestamp
 from google.type.timeofday_pb2 import TimeOfDay
-
 from ptars import HandlerPool, PtarsConfig
+
 from ptars_protos.bench_pb2 import DESCRIPTOR as BENCH_DESCRIPTOR
 from ptars_protos.bench_pb2 import ExampleMessage
 from ptars_protos.simple_pb2 import (

@@ -11,8 +11,8 @@ import pytest
 from google.protobuf.duration_pb2 import Duration
 from google.protobuf.timestamp_pb2 import Timestamp
 from google.type.date_pb2 import Date
-
 from ptars import HandlerPool, PtarsConfig
+
 from ptars_protos import bench_pb2, simple_pb2
 from ptars_protos.bench_pb2 import ExampleEnum, ExampleMessage
 from ptars_protos.simple_pb2 import (

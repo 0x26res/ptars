@@ -8,9 +8,9 @@ from google._upb._message import MessageMeta
 from google.protobuf.timestamp_pb2 import Timestamp
 from google.type.date_pb2 import Date
 from google.type.timeofday_pb2 import TimeOfDay
+from ptars import HandlerPool
 from ptars._lib import MessageHandler
 
-from ptars import HandlerPool
 from ptars_protos import bench_pb2, simple_pb2
 from ptars_protos.bench_pb2 import (
     ExampleMessage,
