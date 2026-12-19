@@ -6,8 +6,8 @@ from pathlib import Path
 import pyarrow as pa
 import pytest
 from google.protobuf.timestamp_pb2 import Timestamp
-
 from ptars import HandlerPool, PtarsConfig
+
 from ptars_protos.simple_pb2 import DESCRIPTOR, SearchRequest, WithTimestamp
 
 

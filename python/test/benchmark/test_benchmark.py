@@ -2,13 +2,13 @@ import random
 import secrets
 
 import protarrow
+import ptars
 import pyarrow as pa
 import pytest
 from google._upb._message import MessageMeta
 from ptars._lib import MessageHandler
 from pytest_benchmark.fixture import BenchmarkFixture
 
-import ptars
 from ptars_protos import benchmark_pb2
 from ptars_protos.benchmark_pb2 import BenchmarkMessage
 
