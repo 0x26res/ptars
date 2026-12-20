@@ -1,5 +1,5 @@
 use arrow::array::ArrayData;
-use arrow_array::builder::BinaryBuilder;
+use arrow_array::builder::{BinaryBuilder, LargeBinaryBuilder};
 use arrow_array::types::{
     Date32Type, DurationMicrosecondType, DurationMillisecondType, DurationNanosecondType,
     DurationSecondType, Float32Type, Float64Type, Int32Type, Int64Type, Time32MillisecondType,
@@ -10,17 +10,22 @@ use arrow_array::{
     Array, ArrowPrimitiveType, BinaryArray, BooleanArray, LargeBinaryArray, LargeListArray,
     LargeStringArray, ListArray, MapArray, PrimitiveArray, RecordBatch, StringArray, StructArray,
 };
-use arrow_schema::{DataType, TimeUnit};
+use arrow_schema::{ArrowError, DataType, TimeUnit};
 use chrono::{Datelike, NaiveDate};
 use prost::encoding::{encode_key, encode_varint, WireType};
 
 use prost_reflect::{EnumDescriptor, FieldDescriptor, Kind, MessageDescriptor};
 
-/// Look up enum number by name, returning 0 (proto3 default) for unknown names.
+use crate::normalize::normalize_struct;
+
+/// Look up enum number by name. A value that the schema does not declare is decoded to
+/// its number formatted as a string, so that is read back too. Any other name returns 0
+/// (proto3 default).
 fn enum_number_from_name(name: &str, enum_descriptor: &EnumDescriptor) -> i32 {
     enum_descriptor
         .get_value_by_name(name)
         .map(|v| v.number())
+        .or_else(|| name.parse().ok())
         .unwrap_or(0)
 }
 
@@ -2093,6 +2098,12 @@ fn build_field_encoder<'a>(
     }
 }
 
+/// Whether `array` has a type the encoder can read for `field`. Columns of nested
+/// messages are not checked.
+pub(crate) fn can_encode_field(field: &FieldDescriptor, array: &dyn Array) -> bool {
+    build_field_encoder(field, array).is_some()
+}
+
 fn make_string_col_ref(array: &dyn Array) -> Option<StringColumnRef<'_>> {
     array
         .as_any()
@@ -2230,6 +2241,14 @@ fn build_message_encoder<'a>(
             Some(FieldEncoder::WrapperBytes { tag, col })
         }
         _ => {
+            // Recursive messages decode to their serialized bytes: write them back.
+            if let Some(col) = make_binary_col_ref(array) {
+                return Some(FieldEncoder::Bytes {
+                    tag,
+                    col,
+                    has_presence: true,
+                });
+            }
             let struct_arr = array.as_any().downcast_ref::<StructArray>()?;
             let sub_encoder = MessageEncoder::from_struct_array(msg_desc, struct_arr);
             Some(FieldEncoder::Message {
@@ -2622,6 +2641,10 @@ fn build_repeated_message_encoder<'a>(
             Some(FieldEncoder::RepeatedWrapperBytes { tag, list, col })
         }
         _ => {
+            // Recursive messages decode to their serialized bytes: write them back.
+            if let Some(col) = make_binary_col_ref(values) {
+                return Some(FieldEncoder::RepeatedBytes { tag, list, col });
+            }
             let struct_arr = values.as_any().downcast_ref::<StructArray>()?;
             let sub_encoder = MessageEncoder::from_struct_array(msg_desc, struct_arr);
             Some(FieldEncoder::RepeatedMessage {
@@ -2804,6 +2827,10 @@ fn build_map_value_message_encoder<'a>(
             Some(MapValueEncoder::WrapperBytes(make_binary_col_ref(array)?))
         }
         _ => {
+            // Recursive messages decode to their serialized bytes: write them back.
+            if let Some(col) = make_binary_col_ref(array) {
+                return Some(MapValueEncoder::Bytes(col));
+            }
             let struct_arr = array.as_any().downcast_ref::<StructArray>()?;
             let sub_encoder = MessageEncoder::from_struct_array(msg_desc, struct_arr);
             Some(MapValueEncoder::Message(struct_arr, sub_encoder))
@@ -2832,4 +2859,31 @@ pub fn record_batch_to_array(batch: &RecordBatch, descriptor: &MessageDescriptor
     }
 
     results.finish().to_data()
+}
+
+/// Encode a struct array to protobuf wire format, one message per row.
+///
+/// Unlike [`record_batch_to_array`], null rows stay null, and the data may come
+/// from any engine: see [`normalize_struct`] for the types that are converted.
+/// A column that cannot be encoded is an error.
+pub fn struct_array_to_binary(
+    array: &StructArray,
+    descriptor: &MessageDescriptor,
+) -> Result<LargeBinaryArray, ArrowError> {
+    let array = normalize_struct(array, descriptor)?;
+    let encoder = MessageEncoder::from_struct_array(descriptor, &array);
+    let mut results = LargeBinaryBuilder::with_capacity(array.len(), 0);
+    let mut row_buf = Vec::new();
+
+    for idx in 0..array.len() {
+        if array.is_null(idx) {
+            results.append_null();
+            continue;
+        }
+        row_buf.clear();
+        encoder.encode_row(idx, &mut row_buf);
+        results.append_value(&row_buf);
+    }
+
+    Ok(results.finish())
 }

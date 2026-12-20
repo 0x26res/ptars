@@ -12,7 +12,9 @@ use arrow_array::builder::{
 use arrow_array::types::{
     Date32Type, Float32Type, Float64Type, Int32Type, Int64Type, UInt32Type, UInt64Type,
 };
-use arrow_array::{Array, ArrowPrimitiveType, BinaryArray, MapArray, RecordBatch, StructArray};
+use arrow_array::{
+    Array, ArrowPrimitiveType, BinaryArray, BinaryArrayType, MapArray, RecordBatch, StructArray,
+};
 use arrow_schema::{DataType, Field, TimeUnit};
 use chrono::Datelike;
 
@@ -3108,6 +3110,31 @@ pub fn binary_array_to_record_batch_direct(
     descriptor: &MessageDescriptor,
     config: &PtarsConfig,
 ) -> Result<RecordBatch, prost::DecodeError> {
+    Ok(decode_rows(array, descriptor, config)?.finish())
+}
+
+/// Decode an array of serialized protobuf messages directly into a struct array.
+///
+/// Unlike [`binary_array_to_record_batch_direct`], null messages decode to null
+/// rows, and the input may be any binary array: `Binary`, `LargeBinary` or
+/// `BinaryView`.
+pub fn binary_to_struct_array<'a, A: BinaryArrayType<'a>>(
+    array: A,
+    descriptor: &MessageDescriptor,
+    config: &PtarsConfig,
+) -> Result<StructArray, prost::DecodeError> {
+    let validity = array
+        .nulls()
+        .map(|nulls| arrow_array::BooleanArray::new(nulls.inner().clone(), None));
+    let mut decoder = decode_rows(array, descriptor, config)?;
+    Ok(decoder.build_struct_array(validity))
+}
+
+fn decode_rows<'a, A: BinaryArrayType<'a>>(
+    array: A,
+    descriptor: &MessageDescriptor,
+    config: &PtarsConfig,
+) -> Result<MessageDecoder, prost::DecodeError> {
     let mut decoder = MessageDecoder::new(descriptor, config);
     let policy = config.confluent_wire_policy;
     for i in 0..array.len() {
@@ -3118,7 +3145,7 @@ pub fn binary_array_to_record_batch_direct(
             decoder.decode_row(bytes)?;
         }
     }
-    Ok(decoder.finish())
+    Ok(decoder)
 }
 
 /// Convert DynamicMessage instances to a RecordBatch using the default configuration.

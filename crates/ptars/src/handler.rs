@@ -1,9 +1,11 @@
 use crate::error::PtarsError;
 use crate::ffi::{export_array, export_schema, import_array, import_schema_ref};
 use crate::ffi::{ArrowArray, ArrowSchema};
+use arrow::array::ArrayData;
 use arrow::ffi::{from_ffi, to_ffi, FFI_ArrowSchema};
 use arrow_array::builder::BinaryBuilder;
-use arrow_array::{Array, BinaryArray, RecordBatch, StructArray};
+use arrow_array::cast::AsArray;
+use arrow_array::{Array, BinaryArray, LargeBinaryArray, RecordBatch, StructArray};
 use arrow_schema::DataType;
 use prost::Message;
 use prost_reflect::{DescriptorPool, MessageDescriptor};
@@ -169,6 +171,85 @@ impl Handler {
         Ok((export_array(out_array), export_schema(out_schema)))
     }
 
+    /// Decode an Arrow binary array of serialized protobuf messages into a
+    /// struct array, over the C Data Interface.
+    ///
+    /// Same as [`Handler::decode`], except that null messages decode to null
+    /// structs. The input is read in place, so `LargeBinary` and `BinaryView`
+    /// arrays of any size are supported.
+    pub fn decode_struct(
+        &self,
+        array: ArrowArray,
+        schema: &ArrowSchema,
+    ) -> Result<(ArrowArray, ArrowSchema), PtarsError> {
+        // SAFETY: the caller guarantees the structs describe valid Arrow data,
+        // as required by the C Data Interface contract.
+        let data = unsafe { from_ffi(import_array(array), import_schema_ref(schema)) }
+            .map_err(|e| PtarsError::Arrow(e.to_string()))?;
+        let array = arrow_array::make_array(data);
+        let (descriptor, config) = (&self.descriptor, &self.config);
+        let result = match array.data_type() {
+            DataType::Binary => {
+                ptars_core::binary_to_struct_array(array.as_binary::<i32>(), descriptor, config)
+            }
+            DataType::LargeBinary => {
+                ptars_core::binary_to_struct_array(array.as_binary::<i64>(), descriptor, config)
+            }
+            DataType::BinaryView => {
+                ptars_core::binary_to_struct_array(array.as_binary_view(), descriptor, config)
+            }
+            other => {
+                return Err(PtarsError::Decode(format!(
+                "expected a Binary, LargeBinary or BinaryView array of serialized messages, got {}",
+                other
+            )))
+            }
+        };
+        let struct_array = result.map_err(|e| PtarsError::Decode(e.to_string()))?;
+        export_data(&struct_array.to_data())
+    }
+
+    /// Encode a struct array into a LargeBinary array of serialized protobuf
+    /// messages, over the C Data Interface.
+    ///
+    /// Unlike [`Handler::encode`]:
+    /// - null structs encode to null messages,
+    /// - string and binary views, dictionaries, and maps laid out as lists of
+    ///   `key`/`value` structs are supported,
+    /// - a column that matches no field of the message, or whose type does not
+    ///   fit the field, is an error instead of being skipped.
+    pub fn encode_struct(
+        &self,
+        array: ArrowArray,
+        schema: &ArrowSchema,
+    ) -> Result<(ArrowArray, ArrowSchema), PtarsError> {
+        // SAFETY: the caller guarantees the structs describe valid Arrow data,
+        // as required by the C Data Interface contract.
+        let data = unsafe { from_ffi(import_array(array), import_schema_ref(schema)) }
+            .map_err(|e| PtarsError::Arrow(e.to_string()))?;
+        export_data(&self.encode_struct_data(data)?.to_data())
+    }
+
+    /// Check that [`Handler::encode_struct`] accepts arrays of this schema,
+    /// without any data.
+    pub fn check_encode_schema(&self, schema: &ArrowSchema) -> Result<(), PtarsError> {
+        let data_type = DataType::try_from(import_schema_ref(schema))
+            .map_err(|e| PtarsError::Arrow(e.to_string()))?;
+        self.encode_struct_data(ArrayData::new_empty(&data_type))?;
+        Ok(())
+    }
+
+    fn encode_struct_data(&self, data: ArrayData) -> Result<LargeBinaryArray, PtarsError> {
+        if !matches!(data.data_type(), DataType::Struct(_)) {
+            return Err(PtarsError::Encode(format!(
+                "expected a Struct array, got {}",
+                data.data_type()
+            )));
+        }
+        ptars_core::struct_array_to_binary(&StructArray::from(data), &self.descriptor)
+            .map_err(|e| PtarsError::Encode(e.to_string()))
+    }
+
     fn decode_binary_array(&self, binary: &BinaryArray) -> Result<RecordBatch, PtarsError> {
         ptars_core::binary_array_to_record_batch_direct(binary, &self.descriptor, &self.config)
             .map_err(|e| PtarsError::Decode(e.to_string()))
@@ -176,8 +257,10 @@ impl Handler {
 }
 
 fn export_record_batch(batch: RecordBatch) -> Result<(ArrowArray, ArrowSchema), PtarsError> {
-    let struct_array = StructArray::from(batch);
-    let (out_array, out_schema) =
-        to_ffi(&struct_array.to_data()).map_err(|e| PtarsError::Arrow(e.to_string()))?;
+    export_data(&StructArray::from(batch).to_data())
+}
+
+fn export_data(data: &ArrayData) -> Result<(ArrowArray, ArrowSchema), PtarsError> {
+    let (out_array, out_schema) = to_ffi(data).map_err(|e| PtarsError::Arrow(e.to_string()))?;
     Ok((export_array(out_array), export_schema(out_schema)))
 }

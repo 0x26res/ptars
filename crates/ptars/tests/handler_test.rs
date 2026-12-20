@@ -358,3 +358,58 @@ fn test_ffi_empty_and_is_released() {
     drop(array);
     drop(schema);
 }
+
+fn export(array: &dyn Array) -> (ptars::ffi::ArrowArray, ptars::ffi::ArrowSchema) {
+    let (array, schema) = to_ffi(&array.to_data()).unwrap();
+    // SAFETY: same frozen C ABI on both sides.
+    let array: ptars::ffi::ArrowArray = unsafe { std::mem::transmute(array) };
+    let schema: ptars::ffi::ArrowSchema = unsafe { std::mem::transmute(schema) };
+    (array, schema)
+}
+
+#[test]
+fn test_struct_round_trip_keeps_nulls() {
+    let handler = handler();
+    let messages = vec![Some(MESSAGE_1), None, Some(&b""[..]), Some(MESSAGE_2)];
+    let inputs: [Box<dyn Array>; 3] = [
+        Box::new(BinaryArray::from(messages.clone())),
+        Box::new(arrow_array::LargeBinaryArray::from(messages.clone())),
+        Box::new(arrow_array::BinaryViewArray::from(messages.clone())),
+    ];
+    for input in inputs {
+        let (array, schema) = export(input.as_ref());
+        let (array, schema) = handler.decode_struct(array, &schema).unwrap();
+        handler.check_encode_schema(&schema).unwrap();
+        let (array, schema) = handler.encode_struct(array, &schema).unwrap();
+
+        let array: FFI_ArrowArray = unsafe { std::mem::transmute(array) };
+        let schema: FFI_ArrowSchema = unsafe { std::mem::transmute(schema) };
+        let data = unsafe { from_ffi(array, &schema) }.unwrap();
+        let encoded = arrow_array::LargeBinaryArray::from(data);
+        assert_eq!(
+            encoded,
+            arrow_array::LargeBinaryArray::from(messages.clone())
+        );
+    }
+}
+
+#[test]
+fn test_struct_methods_reject_other_types() {
+    let handler = handler();
+    let ids = arrow_array::Int32Array::from(vec![1]);
+
+    let (array, schema) = export(&ids);
+    assert!(matches!(
+        handler.decode_struct(array, &schema),
+        Err(ptars::PtarsError::Decode(_))
+    ));
+    let (array, schema) = export(&ids);
+    assert!(matches!(
+        handler.check_encode_schema(&schema),
+        Err(ptars::PtarsError::Encode(_))
+    ));
+    assert!(matches!(
+        handler.encode_struct(array, &schema),
+        Err(ptars::PtarsError::Encode(_))
+    ));
+}

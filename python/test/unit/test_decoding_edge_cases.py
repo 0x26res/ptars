@@ -242,6 +242,23 @@ class TestRecursiveMessages:
         assert row["child"] is None
         assert row["children"] == []
 
+    def test_recursive_fields_round_trip(self, simple_pool):
+        messages = [
+            RecursiveMessage(
+                name="root",
+                child=RecursiveMessage(name="kid", child=RecursiveMessage(name="leaf")),
+                children=[RecursiveMessage(name="c1"), RecursiveMessage()],
+            ),
+            RecursiveMessage(child=RecursiveMessage()),
+        ]
+        batch = simple_pool.messages_to_record_batch(
+            messages, RecursiveMessage.DESCRIPTOR
+        )
+        assert (
+            simple_pool.record_batch_to_messages(batch, RecursiveMessage.DESCRIPTOR)
+            == messages
+        )
+
 
 class TestEnumNames:
     """String-represented enums resolve declared names and format unknown numbers."""
@@ -250,6 +267,21 @@ class TestEnumNames:
     def _pool() -> HandlerPool:
         return HandlerPool(
             [bench_pb2.DESCRIPTOR], config=PtarsConfig(enum_repr="string")
+        )
+
+    @pytest.mark.parametrize("enum_repr", ["string", "binary"])
+    def test_unknown_numbers_round_trip(self, enum_repr):
+        pool = HandlerPool(
+            [bench_pb2.DESCRIPTOR], config=PtarsConfig(enum_repr=enum_repr)
+        )
+        messages = [
+            ExampleMessage(example_enum_value=99),
+            ExampleMessage(example_enum_value=-1),
+            ExampleMessage(example_enum_value=ExampleEnum.EXAMPLE_ENUM_1),
+        ]
+        batch = pool.messages_to_record_batch(messages, ExampleMessage.DESCRIPTOR)
+        assert (
+            pool.record_batch_to_messages(batch, ExampleMessage.DESCRIPTOR) == messages
         )
 
     def test_declared_values_use_their_name(self):

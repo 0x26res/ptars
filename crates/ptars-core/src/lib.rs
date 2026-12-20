@@ -39,15 +39,16 @@
 
 pub mod arrow_to_proto;
 pub mod config;
+pub mod normalize;
 pub mod proto_to_arrow;
 
 #[cfg(test)]
 mod converter;
 
 // Re-export commonly used items
-pub use arrow_to_proto::record_batch_to_array;
+pub use arrow_to_proto::{record_batch_to_array, struct_array_to_binary};
 pub use config::{ConfluentWirePolicy, EnumRepr, PtarsConfig, TimeUnit};
 pub use proto_to_arrow::{
-    binary_array_to_messages, binary_array_to_record_batch_direct, messages_to_record_batch,
-    messages_to_record_batch_with_config,
+    binary_array_to_messages, binary_array_to_record_batch_direct, binary_to_struct_array,
+    messages_to_record_batch, messages_to_record_batch_with_config,
 };
