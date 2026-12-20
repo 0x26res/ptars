@@ -54,5 +54,6 @@ nav:
   - Home: index.md
   - Getting Started: getting-started.md
   - API Reference: api.md
+  - Polars: polars.md
   - FAQ: faq.md
   - Development: development.md

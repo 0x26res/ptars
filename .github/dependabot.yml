@@ -7,6 +7,13 @@ updates:
       time: "10:00"
     open-pull-requests-limit: 10
 
+  - package-ecosystem: cargo
+    directory: "/polars-protobuf"
+    schedule:
+      interval: weekly
+      time: "10:00"
+    open-pull-requests-limit: 10
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

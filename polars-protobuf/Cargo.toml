@@ -1,0 +1,37 @@
+# A workspace of its own, excluded from the root one: Polars is a heavy
+# dependency that moves at its own pace, and must not affect the ptars lockfile,
+# lint or test runs.
+[workspace]
+
+[dependencies]
+arrow = {version = "60", default-features = false, features = ["ffi"]}
+# All data types are needed, even those that cannot be converted: Polars panics on
+# a column whose type is not compiled in, before the plugin can report an error.
+polars = {version = "0.55", default-features = false, features = ["dtype-full", "timezones"]}
+polars-arrow = {version = "0.55", default-features = false}
+ptars = {path = "../crates/ptars"}
+pyo3 = {version = "0.29.3", features = ["abi3-py311", "extension-module"]}
+pyo3-polars = {version = "0.28", features = ["derive", "dtype-full"]}
+serde = {version = "1", features = ["derive"]}
+serde_bytes = "0.11"
+
+[lib]
+crate-type = ["cdylib"]
+name = "polars_protobuf"
+
+[package]
+authors = ["0x26res <0x26res@gmail.net>"]
+description = "Polars expressions to convert protobuf messages to structs and back"
+edition = "2021"
+exclude = ["/dist", "/tests", "/uv.lock"]
+license = "Apache-2.0"
+name = "polars-protobuf"
+publish = false  # The crates.io name belongs to an unrelated project; only the Python package is published
+repository = "https://github.com/0x26res/ptars"
+version = "0.0.0"
+
+[package.metadata.maturin]
+name = "polars_protobuf._lib"
+
+[profile.release]
+strip = true  # Polars symbols make up most of the library otherwise

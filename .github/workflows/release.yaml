@@ -246,12 +246,17 @@ jobs:
           name: wheels-sdist
           path: dist
 
+  # Released in lock step with ptars, under the same tag and version. Pull requests
+  # that touch it build it through its own trigger.
+  polars-protobuf:
+    if: ${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' }}
+    uses: ./.github/workflows/polars-protobuf-wheels.yaml
 
   release:
     name: Release
     runs-on: ubuntu-latest
     if: ${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' }}
-    needs: [linux, musllinux, windows, macos, sdist]
+    needs: [linux, musllinux, windows, macos, sdist, polars-protobuf]
     permissions:
       # Use to sign the release artifacts
       id-token: write
@@ -261,10 +266,41 @@ jobs:
       attestations: write
     steps:
       - uses: actions/download-artifact@v8
+        with:
+          pattern: wheels-*
       - name: Merge wheels into dist directory
         run: |
           mkdir -p dist
           mv wheels-*/* dist/
+      - name: Generate artifact attestation
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: 'dist/*'
+      - name: Publish to PyPI
+        if: ${{ startsWith(github.ref, 'refs/tags/') }}
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
+
+  # A job of its own: the publish action supports a single use per job.
+  release-polars-protobuf:
+    name: Release polars-protobuf
+    runs-on: ubuntu-latest
+    if: ${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' }}
+    # Wait for the ptars builds too, so that a failure on either side publishes neither.
+    needs: [linux, musllinux, windows, macos, sdist, polars-protobuf]
+    permissions:
+      # Use to sign the release artifacts
+      id-token: write
+      contents: read
+      # Used to generate artifact attestation
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: polars-protobuf-*
+          path: dist
+          merge-multiple: true
       - name: Generate artifact attestation
         uses: actions/attest-build-provenance@v4
         with:

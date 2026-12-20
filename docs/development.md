@@ -74,6 +74,19 @@ pytest python/test
 cargo test
 ```
 
+## Polars Plugin
+
+`polars-protobuf/` holds the [Polars plugin](polars.md). It is a Cargo workspace of its own, with
+its own lockfile and Python environment, so that Polars does not slow down or constrain ptars.
+The recipes above do not cover it:
+
+```bash
+just polars-test  # build and test
+just polars-lint  # rustfmt and clippy
+```
+
+It is released in lock step with ptars: one `v*` tag publishes both, under the same version.
+
 ## Building
 
 Build the package locally:

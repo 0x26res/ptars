@@ -99,6 +99,17 @@ messages_back: list[SearchRequest] = [
 ]
 ```
 
+## Polars
+
+The [`polars-protobuf`](https://ptars.readthedocs.io/en/latest/polars/) package provides the same
+conversions as native Polars expressions, for use in lazy and streaming queries:
+
+```python
+import polars_protobuf as pp
+
+df.with_columns(message=pp.from_proto("payload", SearchRequest))
+```
+
 ## Configuration
 
 Customize Arrow type mappings with `PtarsConfig`:

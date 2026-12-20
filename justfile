@@ -7,6 +7,8 @@ clean:
     cargo clean
     rm -rf target
     rm -rf tests/arrow-version-independence/target
+    rm -rf polars-protobuf/target polars-protobuf/dist polars-protobuf/.venv
+    rm -f polars-protobuf/python/polars_protobuf/*.so
     find . -name "*.profraw" | xargs rm -f
     rm -f python/ptars/*.so
     rm -rf ptars_protos
@@ -48,6 +50,23 @@ protoc: env
 lint:
     cargo fmt && cargo clippy --all-targets -- -D warnings && uvx prek run --all-files
     cd tests/arrow-version-independence && cargo fmt && cargo clippy --all-targets -- -D warnings
+
+# Build the polars-protobuf plugin in development mode, in its own environment
+[working-directory: 'polars-protobuf']
+polars-develop:
+    uv sync --no-install-project
+    uv run --no-sync maturin develop
+    cd .. && polars-protobuf/.venv/bin/python scripts/protoc.py
+
+# Test the polars-protobuf plugin
+[working-directory: 'polars-protobuf']
+polars-test: polars-develop
+    uv run --no-sync pytest
+
+# Format and lint the Rust code of the polars-protobuf plugin
+[working-directory: 'polars-protobuf']
+polars-lint:
+    cargo fmt && cargo clippy --all-targets -- -D warnings
 
 # Safeguard: a consumer pinned to a different arrow major version must be able
 # to exchange data with ptars through the Arrow C Data Interface
@@ -93,6 +112,7 @@ update:
     cargo upgrade
     cargo generate-lockfile
     uv lock --upgrade
+    cd polars-protobuf && cargo upgrade && cargo generate-lockfile && uv lock --upgrade
     uvx prek autoupdate
     -uvx prek run --all-files
     uvx prek run --all-files

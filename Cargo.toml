@@ -1,6 +1,6 @@
 [workspace]
 members = ["crates/ptars", "crates/ptars-core", "crates/ptars-python"]
-exclude = ["tests/arrow-version-independence"]
+exclude = ["polars-protobuf", "tests/arrow-version-independence"]
 resolver = "2"
 
 [workspace.package]
